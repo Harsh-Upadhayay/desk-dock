@@ -16,4 +16,4 @@ configMapGenerator:
       - config.env
 images:
   - name: ghcr.io/harsh-upadhayay/desk-dock
-    newTag: "sha-0000000"
+    newTag: "sha-493a532"

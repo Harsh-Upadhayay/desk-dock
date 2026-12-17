@@ -3,6 +3,7 @@ and the ones that read its own database (focus time, system design)."""
 from __future__ import annotations
 
 import socket
+import ssl
 import statistics
 import time
 import urllib.parse
@@ -57,29 +58,32 @@ class Internet:
 
 
 def facecam(cfg: Config) -> Tile:
-    """Asks the tablet's RTSP server to describe its stream, which proves the camera app is up."""
+    """Asks the tablet's RTSP server for its OPTIONS, which proves the camera app's server is up.
+    rtsps:// (the camera app's TLS mode, self-signed) is supported. No login is sent, so an
+    "unauthorized" answer still counts as up."""
     if not cfg.facecam_rtsp:
         raise NotConfigured("FACECAM_RTSP")
     u = urllib.parse.urlparse(cfg.facecam_rtsp)
+    url = f"{u.scheme}://{u.hostname}:{u.port or 554}{u.path or '/'}"
     t = time.perf_counter()
     try:
-        with socket.create_connection((u.hostname, u.port or 554), timeout=3) as s:
-            s.sendall(f"DESCRIBE {cfg.facecam_rtsp} RTSP/1.0\r\nCSeq: 1\r\nAccept: application/sdp\r\n\r\n".encode())
+        raw = socket.create_connection((u.hostname, u.port or 554), timeout=3)
+        if u.scheme == "rtsps":
+            ctx = ssl.create_default_context()
+            ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+            raw = ctx.wrap_socket(raw, server_hostname=u.hostname)
+        with raw as s:
             s.settimeout(3)
+            s.sendall(f"OPTIONS {url} RTSP/1.0\r\nCSeq: 1\r\n\r\n".encode())
             reply = s.recv(4096).decode("latin-1", "replace")
     except OSError as e:
         return Tile(status=BAD, value="offline", detail=[f"{u.hostname}: {e.strerror or e}"])
     ms = (time.perf_counter() - t) * 1000
     first = reply.split("\r\n", 1)[0]
-    fps = next((ln.split(":", 1)[1] for ln in reply.splitlines() if ln.startswith("a=framerate:")), "")
-    size = next((ln.split(":", 1)[1].split(" ", 1)[-1] for ln in reply.splitlines()
-                 if ln.startswith("a=x-dimensions:") or ln.startswith("a=cliprect:")), "")
-    if " 200 " not in first + " ":
-        return Tile(status=WARN, value="answering, no stream", detail=[first[:60]])
-    detail = [f"stream ready · {ms:.0f} ms"]
-    if fps or size:
-        detail.append(" · ".join(x for x in (f"{fps.strip()} fps" if fps else "", size.strip()) if x))
-    return Tile(status=OK, value="live", detail=detail)
+    if not first.startswith("RTSP/1.0"):
+        return Tile(status=WARN, value="odd answer", detail=[first[:60] or "empty reply"])
+    return Tile(status=OK, value="live", detail=[f"camera server up · {ms:.0f} ms",
+                                                  f"{u.scheme}://{u.hostname}:{u.port}"])
 
 
 class Calendar:
