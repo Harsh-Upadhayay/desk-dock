@@ -1,0 +1,70 @@
+# ntfy: the push channel to every device. Tapping a tile on the tablet publishes "start X"
+# with the link; the ntfy app on the phone and the ntfy web app on the Mac (both pointed at
+# ntfy.in.neovara.uk, topic "desk") show it, and one tap opens the work. Nothing runs on the Mac.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ntfy
+  labels: {app: ntfy}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: ntfy}
+  template:
+    metadata:
+      labels: {app: ntfy}
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: ntfy
+          image: binwiederhier/ntfy:v2.38.4
+          args: ["serve"]
+          env:
+            - {name: NTFY_BASE_URL, value: "https://ntfy.in.neovara.uk"}
+            - {name: NTFY_LISTEN_HTTP, value: ":8080"}
+            - {name: NTFY_CACHE_FILE, value: "/var/cache/ntfy/cache.db"}
+            - {name: NTFY_CACHE_DURATION, value: "24h"}
+            - {name: NTFY_BEHIND_PROXY, value: "true"}
+            - {name: NTFY_ENABLE_LOGIN, value: "false"}
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            httpGet: {path: /v1/health, port: http}
+          resources:
+            requests: {cpu: 10m, memory: 24Mi}
+            limits: {memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: cache, mountPath: /var/cache/ntfy}
+      volumes:
+        - name: cache
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ntfy
+spec:
+  selector: {app: ntfy}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: ntfy
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`ntfy.in.neovara.uk`)
+      kind: Rule
+      services:
+        - name: ntfy
+          port: 80
+  tls: {}

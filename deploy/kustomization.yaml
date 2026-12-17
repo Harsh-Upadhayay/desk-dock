@@ -1,0 +1,19 @@
+# Argo CD renders this directory with kustomize. To release: merge to main, wait for the
+# image workflow, then set newTag below to its sha-<short> tag.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: dock
+# The `dock` Namespace itself is not here: it lives in homelab-k8s (k8s/apps/homelab/dock/),
+# which the same Argo CD Application syncs as a second source.
+resources:
+  - dock.yaml
+  - ntfy.yaml
+  - secrets.yaml
+configMapGenerator:
+  # The name gets a content hash, so editing config.env restarts the dock.
+  - name: dock-config
+    envs:
+      - config.env
+images:
+  - name: ghcr.io/harsh-upadhayay/desk-dock
+    newTag: "sha-0000000"

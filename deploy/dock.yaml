@@ -1,0 +1,97 @@
+# The dock: one small pod that polls every source and serves the page.
+#
+# Reached two ways:
+#  - dock.in.neovara.uk (Traefik, tailnet) from the Mac and phone;
+#  - http://192.168.1.24:8780 on the home LAN, for the desk tablet, which is not on the tailnet.
+#    Same pattern as content-capture: a hostPort pinned to worker-3's LAN address only, no
+#    router port-forward, no LoadBalancer.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: dock-data
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dock
+  labels: {app: dock}
+spec:
+  replicas: 1
+  # Recreate: one RWO volume and one hostPort, so the old pod must go first.
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: dock}
+  template:
+    metadata:
+      labels: {app: dock}
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: k3s-worker-3
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: dock
+          image: ghcr.io/harsh-upadhayay/desk-dock
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: lan
+              containerPort: 8080
+              hostPort: 8780
+              hostIP: 192.168.1.24
+          envFrom:
+            - configMapRef: {name: dock-config}
+            - secretRef: {name: dock-claude, optional: true}
+            - secretRef: {name: dock-proxmox, optional: true}
+            - secretRef: {name: dock-gmail, optional: true}
+            - secretRef: {name: dock-kiroku, optional: true}
+            - secretRef: {name: dock-tailscale, optional: true}
+            - secretRef: {name: dock-calendar, optional: true}
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+          resources:
+            requests: {cpu: 20m, memory: 48Mi}
+            limits: {memory: 192Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: dock-data}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: dock
+spec:
+  selector: {app: dock}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: dock
+spec:
+  entryPoints: [websecure]
+  routes:
+    - match: Host(`dock.in.neovara.uk`)
+      kind: Rule
+      services:
+        - name: dock
+          port: 80
+  tls: {} # empty = serve the default TLSStore cert (*.in.neovara.uk)
