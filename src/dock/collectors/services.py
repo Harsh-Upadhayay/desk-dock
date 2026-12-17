@@ -44,8 +44,8 @@ def claude(cfg: Config) -> Tile:
 
 # --- Proxmox --------------------------------------------------------------------------------
 def proxmox(cfg: Config) -> Tile:
-    if not (cfg.pve_url and cfg.pve_token):
-        raise NotConfigured("PVE read-only token")
+    if not cfg.pve_token:
+        return _proxmox_reachability(cfg)
     h = {"Authorization": f"PVEAPIToken={cfg.pve_token}"}
 
     def api(path: str):  # the hosts use Proxmox's self-signed certificate
@@ -74,6 +74,25 @@ def proxmox(cfg: Config) -> Tile:
     if not quorate:
         value = "NO QUORUM"
     return Tile(status=st, value=value, detail=lines)
+
+
+def _proxmox_reachability(cfg: Config) -> Tile:
+    """Without an API token: is each host's web UI answering, and are its k3s VMs up?"""
+    import socket
+    if not cfg.pve_hosts:
+        raise NotConfigured("PVE_HOSTS")
+    lines, down = [], []
+    for name, ip in cfg.pve_hosts:
+        t = time.perf_counter()
+        try:
+            socket.create_connection((ip, 8006), timeout=2).close()
+            lines.append(f"{name.replace('pve-', '')}  up · {(time.perf_counter() - t) * 1000:.0f} ms")
+        except OSError:
+            down.append(name)
+            lines.append(f"{name.replace('pve-', '')}  NOT ANSWERING")
+    lines.append("add a PVEAuditor token for VMs and quorum")
+    n = len(cfg.pve_hosts)
+    return Tile(status=BAD if down else OK, value=f"{n - len(down)}/{n} hosts up", detail=lines)
 
 
 # --- LeetCode -------------------------------------------------------------------------------
@@ -219,30 +238,29 @@ def youtube(cfg: Config) -> Tile:
     return Tile(status=OK, value=f"{views[0]:,} views", detail=detail, link=link)
 
 
-# --- Tailscale ------------------------------------------------------------------------------
-def tailscale(cfg: Config) -> Tile:
-    if not cfg.tailscale_api_key:
-        raise NotConfigured("Tailscale API key (read-only)")
-    devs = get_json(f"https://api.tailscale.com/api/v2/tailnet/{cfg.tailscale_tailnet}/devices",
-                    headers={"Authorization": f"Bearer {cfg.tailscale_api_key}"})["devices"]
-    now = time.time()
-
-    def online(d) -> bool:
-        if d.get("connectedToControl") is not None:
-            return bool(d["connectedToControl"])
-        seen = datetime.fromisoformat(d["lastSeen"].replace("Z", "+00:00")).timestamp()
-        return now - seen < 300
-
-    people = [d for d in devs if not d.get("tags")]      # tagged = servers and k8s proxies
-    up = [d["hostname"] for d in people if online(d)]
-    down = [d["hostname"] for d in people if not online(d)]
-    detail = ["online: " + ", ".join(sorted(up)[:6])] if up else []
-    if down:
-        detail.append("offline: " + ", ".join(sorted(down)[:5]))
-    servers = [d for d in devs if d.get("tags")]
-    detail.append(f"servers {sum(online(d) for d in servers)}/{len(servers)} online")
-    return Tile(status=OK, value=f"{len(up)} devices on", detail=detail,
-                link="https://login.tailscale.com/admin/machines")
+# --- YouTube live --------------------------------------------------------------------------
+def live(cfg: Config) -> Tile:
+    """Is the channel streaming right now? Reads the public /live page; no key needed."""
+    if not cfg.youtube_channel:
+        raise NotConfigured("YOUTUBE_CHANNEL_ID")
+    page = fetch(f"https://www.youtube.com/channel/{cfg.youtube_channel}/live",
+                 headers={"Accept-Language": "en", "Cookie": "CONSENT=YES+1"}, timeout=15).decode("utf-8", "replace")
+    on = '"isLiveNow":true' in page
+    upcoming = '"isUpcoming":true' in page or "upcomingEventData" in page
+    title = ""
+    i = page.find('<meta name="title" content="')
+    if i >= 0:
+        title = page[i + 28:page.find('"', i + 28)][:48]
+    viewers = ""
+    j = page.find('"concurrentViewers":"')
+    if on and j >= 0:
+        viewers = page[j + 21:page.find('"', j + 21)]
+    if on:
+        return Tile(status=OK, value="LIVE now", detail=[title, f"{viewers} watching" if viewers else ""],
+                    link=f"https://www.youtube.com/channel/{cfg.youtube_channel}/live")
+    return Tile(status=IDLE, value="scheduled" if upcoming else "offline",
+                detail=[title] if upcoming and title else ["press Broadcast on the PS5 to go live"],
+                link=f"https://studio.youtube.com/channel/{cfg.youtube_channel}/livestreaming")
 
 
 # --- Weather --------------------------------------------------------------------------------

@@ -1,10 +1,7 @@
 # The dock: one small pod that polls every source and serves the page.
 #
-# Reached two ways:
-#  - dock.in.neovara.uk (Traefik, tailnet) from the Mac and phone;
-#  - http://192.168.1.24:8780 on the home LAN, for the desk tablet, which is not on the tailnet.
-#    Same pattern as content-capture: a hostPort pinned to worker-3's LAN address only, no
-#    router port-forward, no LoadBalancer.
+# Reached only at dock.in.neovara.uk (Traefik, tailnet): the Mac, the phone and the desk
+# tablet are all on the tailnet. No LAN port.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -22,7 +19,7 @@ metadata:
   labels: {app: dock}
 spec:
   replicas: 1
-  # Recreate: one RWO volume and one hostPort, so the old pod must go first.
+  # Recreate: one RWO volume, so the old pod must go first.
   strategy: {type: Recreate}
   selector:
     matchLabels: {app: dock}
@@ -30,8 +27,6 @@ spec:
     metadata:
       labels: {app: dock}
     spec:
-      nodeSelector:
-        kubernetes.io/hostname: k3s-worker-3
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
@@ -43,18 +38,10 @@ spec:
           ports:
             - name: http
               containerPort: 8080
-            - name: lan
-              containerPort: 8080
-              hostPort: 8780
-              hostIP: 192.168.1.24
           envFrom:
             - configMapRef: {name: dock-config}
             - secretRef: {name: dock-claude, optional: true}
-            - secretRef: {name: dock-proxmox, optional: true}
-            - secretRef: {name: dock-gmail, optional: true}
-            - secretRef: {name: dock-kiroku, optional: true}
-            - secretRef: {name: dock-tailscale, optional: true}
-            - secretRef: {name: dock-calendar, optional: true}
+            - secretRef: {name: dock, optional: true}
           readinessProbe:
             httpGet: {path: /healthz, port: http}
           livenessProbe:

@@ -27,6 +27,8 @@ class Config:
 
     pve_url: str = field(default_factory=lambda: env("PVE_URL"))
     pve_token: str = field(default_factory=lambda: env("PVE_TOKEN"))  # user@realm!id=secret
+    pve_hosts: tuple = field(default_factory=lambda: tuple(
+        tuple(h.split("=", 1)) for h in env("PVE_HOSTS").split(",") if "=" in h))  # name=ip,...
 
     gmail_user: str = field(default_factory=lambda: env("GMAIL_USER"))
     gmail_app_password: str = field(default_factory=lambda: env("GMAIL_APP_PASSWORD"))
@@ -43,8 +45,6 @@ class Config:
     github_token: str = field(default_factory=lambda: env("GITHUB_TOKEN"))
     youtube_channel: str = field(default_factory=lambda: env("YOUTUBE_CHANNEL_ID"))
     facecam_rtsp: str = field(default_factory=lambda: env("FACECAM_RTSP"))
-    tailscale_api_key: str = field(default_factory=lambda: env("TAILSCALE_API_KEY"))
-    tailscale_tailnet: str = field(default_factory=lambda: env("TAILSCALE_TAILNET", "-"))
     calendar_ics_url: str = field(default_factory=lambda: env("CALENDAR_ICS_URL"))
     weather_lat: str = field(default_factory=lambda: env("WEATHER_LAT", "35.6762"))
     weather_lon: str = field(default_factory=lambda: env("WEATHER_LON", "139.6503"))

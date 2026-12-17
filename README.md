@@ -11,8 +11,8 @@ Proxmox API (PVEAuditor) ──┤                ┌─ refresher: one thread p
 Claude usage (Claude token)┤                │
 Gmail over IMAP ───────────┼──────────────▶ ├─ SQLite: sessions, system design, job ledger
 kiroku · job-hunt (cluster)┤                │
-LeetCode · GitHub · YouTube┤                └─ HTTP :8080 ─┬─ dock.in.neovara.uk (tailnet: Mac, phone)
-Open-Meteo · Tailscale ────┘                               └─ 192.168.1.24:8780 (LAN: the tablet)
+LeetCode · GitHub · YouTube┤                └─ HTTP :8080 ─── dock.in.neovara.uk
+Open-Meteo ────────────────┘                               (tablet, Mac, phone: all on the tailnet)
                                      tap a tile ─▶ session starts ─▶ ntfy "desk" ─▶ phone + Mac
 ```
 
@@ -26,11 +26,11 @@ Open-Meteo · Tailscale ────┘                               └─ 192
 | System design | the dock's own checklist (34 topics), ticked at `/sysdesign` | the next topic |
 | Job hunt | Gmail: each company's furthest stage (applied, test, interview, offer, closed), plus today's S/A matches from job-hunt | Gmail search |
 | Homelab servers | node-exporter: CPU, memory, disk per VM | Grafana |
-| Proxmox cluster | Proxmox API: quorum, nodes, VMs, storage | Proxmox UI |
+| Proxmox cluster | each host's web UI answering; with the optional token, the Proxmox API's quorum, VMs and storage | Proxmox UI |
 | k8s cluster | kube-state-metrics, Argo CD app health, firing alerts | Argo CD |
 | Content pipeline | content-pipeline's pods, CronJob runs, disk | YouTube Studio |
 | Face cam | RTSP DESCRIBE against the tablet's camera app | |
-| Storage, GPU, Internet, My devices, GitHub, YouTube, Weather, Focus today, Today | Longhorn, DCGM, latency and a 10 MB download every 6 h, Tailscale, GitHub, the channel feed, Open-Meteo, the dock's sessions, an iCal link | each service |
+| Storage, GPU, Internet, Stream, GitHub, YouTube, Weather, Focus today, Today | Longhorn, DCGM, latency and a 10 MB download every 6 h, the channel's public /live page, GitHub, the channel feed, Open-Meteo, the dock's sessions, the clock | each service |
 
 Border colour: green fine, amber needs you, red broken, grey not set up or no data.
 
@@ -47,15 +47,20 @@ install ntfy and subscribe to topic `desk` on server `https://ntfy.in.neovara.uk
 
 ## One-time setup
 
-Each credential is its own SSM parameter, and a missing one only greys out its tile.
+Everything that needs no password works out of the box. Credentials can't go in this public
+repo, so they come from AWS SSM through External Secrets, like every other app here:
 
-| SSM parameter | What |
-|---|---|
-| `/neovara/homeinfra/dock/pve-token` | `dock@pve!dock=<secret>`: a token with the read-only `PVEAuditor` role (below) |
-| `/neovara/homeinfra/dock/gmail-user` and `.../gmail-app-password` | Gmail address and an [app password](https://myaccount.google.com/apppasswords); IMAP is used read-only |
-| `/neovara/homeinfra/dock/kiroku-email` | the address you sign in to kiroku with |
-| `/neovara/homeinfra/dock/tailscale-api-key` | optional: a read-only API key |
-| `/neovara/homeinfra/dock/calendar-ics-url` | optional: Google Calendar's "secret address in iCal format" |
+- **Claude limit** reuses the token content-pipeline already stores. Nothing new.
+- **One** SecureString, `/neovara/homeinfra/dock`, with a JSON object. Leave out any key you
+  don't want; only its tile goes grey.
+
+```json
+{"GMAIL_USER": "you@gmail.com", "GMAIL_APP_PASSWORD": "abcd efgh ijkl mnop",
+ "KIROKU_EMAIL": "you@...", "PVE_TOKEN": "dock@pve!dock=<secret>"}
+```
+
+The Gmail [app password](https://myaccount.google.com/apppasswords) is used read-only over
+IMAP. `PVE_TOKEN` is optional: without it the Proxmox tile only checks that each host answers.
 
 Proxmox token, on any node:
 
@@ -67,7 +72,7 @@ pveum user token add dock@pve dock --privsep 0
 
 ## The tablet
 
-A kiosk app opens `http://192.168.1.24:8780/?kiosk=1` full screen, keeps the screen on and
+The tablet is on the tailnet. A kiosk app opens `https://dock.in.neovara.uk/?kiosk=1` full screen, keeps the screen on and
 starts on boot. The page is server-rendered, about 10 KB, and redraws its grid every 30 s.
 
 ## Develop
